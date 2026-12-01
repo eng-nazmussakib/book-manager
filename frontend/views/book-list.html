@@ -74,11 +74,16 @@
 
 <!-- Above the table: book count on the left, sort dropdown on the right -->
 <div class="d-flex justify-content-between align-items-center mb-2" ng-if="vm.books.length > 0">
-  <span class="text-muted small">{{vm.books.length}} book(s)</span>
+  <!-- e.g. "Showing 11-20 of 25 books" -->
+  <span class="text-muted small">
+    Showing {{(vm.page - 1) * vm.pageSize + 1}}-{{(vm.page - 1) * vm.pageSize + vm.books.length}}
+    of {{vm.total}} book(s)
+  </span>
   <div class="d-flex align-items-center gap-2">
     <label for="sortBy" class="small text-muted text-nowrap mb-0">Sort by</label>
-    <!-- Sorting is done in the browser with AngularJS's orderBy filter -->
-    <select id="sortBy" class="form-select form-select-sm w-auto" ng-model="vm.sortBy">
+    <!-- Sorting is done by the API (?sort=), so it covers all pages, not just this one -->
+    <select id="sortBy" class="form-select form-select-sm w-auto"
+            ng-model="vm.sortBy" ng-change="vm.changeSort()">
       <option value="title">Title</option>
       <option value="author">Author</option>
       <option value="-published_year">Newest year</option>
@@ -101,7 +106,8 @@
       </tr>
     </thead>
     <tbody>
-      <tr ng-repeat="book in vm.books | orderBy:vm.sortBy track by book.id">
+      <!-- vm.books is already sorted and paged by the API -->
+      <tr ng-repeat="book in vm.books track by book.id">
         <td>{{book.title}}</td>
         <td>{{book.author}}</td>
         <td>{{book.category || '-'}}</td>
@@ -128,6 +134,22 @@
     </tbody>
   </table>
 </div>
+
+<!-- Pagination bar (hidden when everything fits on one page) -->
+<nav aria-label="Book pages" ng-if="vm.pages > 1">
+  <ul class="pagination pagination-sm justify-content-center flex-wrap">
+    <li class="page-item" ng-class="{ disabled: vm.page === 1 || vm.loading }">
+      <button class="page-link" ng-click="vm.goToPage(vm.page - 1)">Previous</button>
+    </li>
+    <li class="page-item" ng-repeat="n in vm.pageNumbers()"
+        ng-class="{ active: n === vm.page, disabled: vm.loading }">
+      <button class="page-link" ng-click="vm.goToPage(n)">{{n}}</button>
+    </li>
+    <li class="page-item" ng-class="{ disabled: vm.page === vm.pages || vm.loading }">
+      <button class="page-link" ng-click="vm.goToPage(vm.page + 1)">Next</button>
+    </li>
+  </ul>
+</nav>
 
 <!--
   Delete confirmation modal.

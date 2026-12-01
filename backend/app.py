@@ -6,6 +6,7 @@ Run with:  python app.py   (serves on http://localhost:5000)
 Every response is JSON, including errors, e.g. {"error": "Title is required"}.
 The only exception is DELETE, which returns 204 No Content (an empty body by definition).
 """
+import math
 import os
 from datetime import datetime, timezone
 
@@ -14,10 +15,14 @@ from flask_cors import CORS
 from werkzeug.exceptions import HTTPException
 
 from db import close_db, get_db, init_db, row_to_dict
-from validation import validate_book, validate_borrow
+from validation import SORT_OPTIONS, validate_book, validate_borrow, validate_list_params
 
-# Default database file lives next to this script.
-DEFAULT_DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "library.db")
+# Default database file lives next to this script. The DATABASE_PATH environment
+# variable overrides it (Docker uses this to keep the file in a volume).
+DEFAULT_DB_PATH = os.environ.get(
+    "DATABASE_PATH",
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "library.db"),
+)
 
 
 def error_response(message, status):
@@ -69,27 +74,52 @@ def create_app(config=None):
     # ------------------------------------------------------------------
     @app.get("/api/books")
     def list_books():
-        """List books. Optional query params: search (title/author), category."""
-        search = request.args.get("search", "").strip()
-        category = request.args.get("category", "").strip()
+        """
+        List books, one page at a time.
+        Optional query params: search (title/author), category, sort, page, page_size.
+        Returns {"items": [...], "page", "page_size", "total", "pages"}.
+        """
+        query, error = validate_list_params(request.args)
+        if error:
+            return error_response(error, 400)
 
-        sql = "SELECT * FROM books WHERE 1=1"
+        # Build the WHERE part once; it is shared by the COUNT and the SELECT.
+        where = " WHERE 1=1"
         params = []
 
-        if search:
+        if query["search"]:
             # Escape LIKE wildcards so a search for "50%" matches literally
-            escaped = search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            escaped = (query["search"].replace("\\", "\\\\")
+                       .replace("%", "\\%").replace("_", "\\_"))
             pattern = f"%{escaped}%"
-            sql += " AND (title LIKE ? ESCAPE '\\' OR author LIKE ? ESCAPE '\\')"
+            where += " AND (title LIKE ? ESCAPE '\\' OR author LIKE ? ESCAPE '\\')"
             params += [pattern, pattern]
 
-        if category:
-            sql += " AND LOWER(category) = LOWER(?)"
-            params.append(category)
+        if query["category"]:
+            where += " AND LOWER(category) = LOWER(?)"
+            params.append(query["category"])
 
-        sql += " ORDER BY title COLLATE NOCASE"
-        rows = get_db().execute(sql, params).fetchall()
-        return jsonify([row_to_dict(r) for r in rows]), 200
+        db = get_db()
+
+        # Total number of matching books (needed to work out the number of pages)
+        total = db.execute("SELECT COUNT(*) FROM books" + where, params).fetchone()[0]
+
+        # ORDER BY comes from a fixed whitelist (SORT_OPTIONS), never from raw user input.
+        # "id" is a tie-breaker so books with the same title keep a stable order across pages.
+        order_by = SORT_OPTIONS[query["sort"]] + ", id ASC"
+        offset = (query["page"] - 1) * query["page_size"]
+        rows = db.execute(
+            "SELECT * FROM books" + where + f" ORDER BY {order_by} LIMIT ? OFFSET ?",
+            params + [query["page_size"], offset],
+        ).fetchall()
+
+        return jsonify({
+            "items": [row_to_dict(r) for r in rows],
+            "page": query["page"],
+            "page_size": query["page_size"],
+            "total": total,
+            "pages": max(1, math.ceil(total / query["page_size"])),  # at least 1 page, even if empty
+        }), 200
 
     @app.post("/api/books")
     def create_book():
@@ -136,61 +166,79 @@ def create_app(config=None):
         db.commit()
         return jsonify(row_to_dict(find_book(book_id))), 200
 
+    # ------------------------------------------------------------------
+    # Concurrency-safe writes
+    #
+    # Delete, borrow and return put the business rule INSIDE the SQL, e.g.
+    #     UPDATE books SET is_borrowed = 1 ... WHERE id = ? AND is_borrowed = 0
+    # The database checks the rule and makes the change in one atomic step, so two
+    # requests arriving at the same moment cannot both succeed. (Checking with a
+    # SELECT first and then updating would leave a gap where both requests see
+    # "available" and both borrow the book.)
+    #
+    # cursor.rowcount tells us how many rows changed. 0 means the rule blocked it
+    # (or the book does not exist), so we re-read the row to pick 404 or 409.
+    # ------------------------------------------------------------------
+
     @app.delete("/api/books/<int:book_id>")
     def delete_book(book_id):
         """Delete a book. Business rule: a borrowed book cannot be deleted (409)."""
-        book = find_book(book_id)
-        if book is None:
-            return error_response("Book not found", 404)
-        if book["is_borrowed"]:
-            return error_response("Cannot delete a borrowed book. Mark it as returned first.", 409)
-
         db = get_db()
-        db.execute("DELETE FROM books WHERE id = ?", (book_id,))
+        cursor = db.execute("DELETE FROM books WHERE id = ? AND is_borrowed = 0", (book_id,))
         db.commit()
+
+        if cursor.rowcount == 0:
+            if find_book(book_id) is None:
+                return error_response("Book not found", 404)
+            return error_response("Cannot delete a borrowed book. Mark it as returned first.", 409)
         return "", 204
 
     @app.post("/api/books/<int:book_id>/borrow")
     def borrow_book(book_id):
         """Mark a book as borrowed. Business rule: cannot borrow an already borrowed book (409)."""
-        book = find_book(book_id)
-        if book is None:
+        if find_book(book_id) is None:
             return error_response("Book not found", 404)
 
         borrower_name, error = validate_borrow(request.get_json(silent=True))
         if error:
             return error_response(error, 400)
 
-        if book["is_borrowed"]:
-            return error_response(f"This book is already borrowed by {book['borrower_name']}", 409)
-
         db = get_db()
-        db.execute(
-            "UPDATE books SET is_borrowed = 1, borrower_name = ? WHERE id = ?",
+        cursor = db.execute(
+            "UPDATE books SET is_borrowed = 1, borrower_name = ? WHERE id = ? AND is_borrowed = 0",
             (borrower_name, book_id),
         )
         db.commit()
+
+        if cursor.rowcount == 0:
+            book = find_book(book_id)   # re-read: it may have been deleted or borrowed meanwhile
+            if book is None:
+                return error_response("Book not found", 404)
+            return error_response(f"This book is already borrowed by {book['borrower_name']}", 409)
         return jsonify(row_to_dict(find_book(book_id))), 200
 
     @app.post("/api/books/<int:book_id>/return")
     def return_book(book_id):
         """Mark a book as returned. Returns 409 if it was not borrowed."""
-        book = find_book(book_id)
-        if book is None:
-            return error_response("Book not found", 404)
-        if not book["is_borrowed"]:
-            return error_response("This book is not currently borrowed", 409)
-
         db = get_db()
-        db.execute(
-            "UPDATE books SET is_borrowed = 0, borrower_name = NULL WHERE id = ?",
+        cursor = db.execute(
+            "UPDATE books SET is_borrowed = 0, borrower_name = NULL WHERE id = ? AND is_borrowed = 1",
             (book_id,),
         )
         db.commit()
+
+        if cursor.rowcount == 0:
+            if find_book(book_id) is None:
+                return error_response("Book not found", 404)
+            return error_response("This book is not currently borrowed", 409)
         return jsonify(row_to_dict(find_book(book_id))), 200
 
     return app
 
 
 if __name__ == "__main__":
-    create_app().run(host="127.0.0.1", port=5000, debug=True)
+    # HOST defaults to 127.0.0.1 (local only). Docker sets HOST=0.0.0.0 so the
+    # API is reachable from outside the container.
+    host = os.environ.get("HOST", "127.0.0.1")
+    debug = os.environ.get("FLASK_DEBUG", "1") == "1"
+    create_app().run(host=host, port=5000, debug=debug)

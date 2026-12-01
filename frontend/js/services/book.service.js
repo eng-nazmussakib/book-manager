@@ -14,9 +14,10 @@ angular.module('libraryApp')
     }
 
     return {
-      // GET /api/books?search=...&category=...
-      list: function (filters) {
-        return $http.get(API_URL + '/books', { params: filters }).then(getData);
+      // GET /api/books?search=&category=&sort=&page=&page_size=
+      // Resolves with { items: [...], page, page_size, total, pages }
+      list: function (params) {
+        return $http.get(API_URL + '/books', { params: params }).then(getData);
       },
 
       // GET /api/books/:id

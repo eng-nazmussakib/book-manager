@@ -4,6 +4,9 @@ __pycache__/
 .venv/
 .pytest_cache/
 
+# Node (frontend tests)
+node_modules/
+
 # Local SQLite database (recreate with: python seed.py)
 backend/library.db
 

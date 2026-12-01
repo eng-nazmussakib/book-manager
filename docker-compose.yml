@@ -1,0 +1,21 @@
+# Start everything with:  docker compose up --build
+#   App: http://localhost:8000
+#   API: http://localhost:5000/api
+services:
+  backend:
+    build: ./backend
+    ports:
+      - "5000:5000"
+    volumes:
+      - db-data:/data          # SQLite file survives container restarts
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "8000:80"              # nginx listens on 80 inside the container
+    depends_on:
+      - backend
+
+# Named volume for the database. Remove it (and the data) with: docker compose down -v
+volumes:
+  db-data:

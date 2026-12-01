@@ -2,6 +2,8 @@
 API tests. Run from the backend/ folder with:  pytest
 Each test gets a fresh, empty database in a temporary folder.
 """
+import threading
+
 import pytest
 
 from app import create_app
@@ -41,8 +43,8 @@ def test_add_book(client):
     assert book["created_at"]
 
     # The new book shows up in the list
-    books = client.get("/api/books").get_json()
-    assert len(books) == 1
+    listing = client.get("/api/books").get_json()
+    assert listing["total"] == 1
 
 
 def test_borrow_same_book_twice_returns_409(client):
@@ -125,11 +127,73 @@ def test_search_and_category_filter(client):
     add_book(client, title="Dune", author="Frank Herbert", category="Fiction", published_year=1965)
     add_book(client, title="Cosmos", author="Carl Sagan", category="Science", published_year=1980)
 
-    by_title = client.get("/api/books?search=dun").get_json()
+    by_title = client.get("/api/books?search=dun").get_json()["items"]
     assert [b["title"] for b in by_title] == ["Dune"]
 
-    by_author = client.get("/api/books?search=sagan").get_json()
+    by_author = client.get("/api/books?search=sagan").get_json()["items"]
     assert [b["title"] for b in by_author] == ["Cosmos"]
 
-    by_category = client.get("/api/books?category=Fiction").get_json()
+    by_category = client.get("/api/books?category=Fiction").get_json()["items"]
     assert [b["title"] for b in by_category] == ["Dune"]
+
+
+# --- Pagination and sorting -----------------------------------------------
+
+def test_pagination(client):
+    for i in range(25):
+        add_book(client, title=f"Book {i:02d}")
+
+    first = client.get("/api/books?page=1&page_size=10").get_json()
+    assert first["total"] == 25
+    assert first["pages"] == 3
+    assert len(first["items"]) == 10
+    assert first["items"][0]["title"] == "Book 00"
+
+    last = client.get("/api/books?page=3&page_size=10").get_json()
+    assert len(last["items"]) == 5
+    assert last["items"][-1]["title"] == "Book 24"
+
+
+def test_sort_newest_year_first(client):
+    add_book(client, title="Old", published_year=1950)
+    add_book(client, title="New", published_year=2020)
+
+    items = client.get("/api/books?sort=-published_year").get_json()["items"]
+    assert [b["title"] for b in items] == ["New", "Old"]
+
+
+@pytest.mark.parametrize(
+    "query",
+    ["page=0", "page=abc", "page=-1", "page=" + "9" * 5000, "page_size=1000", "sort=price"],
+)
+def test_invalid_list_params_return_400(client, query):
+    response = client.get(f"/api/books?{query}")
+    assert response.status_code == 400
+    assert "error" in response.get_json()
+
+
+# --- Concurrency ----------------------------------------------------------
+
+def test_concurrent_borrow_only_one_succeeds(client):
+    """
+    Many requests try to borrow the same book at the same moment.
+    Because the UPDATE has "WHERE is_borrowed = 0", exactly one can win.
+    """
+    book = add_book(client)
+    url = f"/api/books/{book['id']}/borrow"
+    thread_count = 10
+    barrier = threading.Barrier(thread_count)   # release all threads at once
+    statuses = []
+
+    def borrow(n):
+        barrier.wait()
+        statuses.append(client.post(url, json={"borrower_name": f"Reader {n}"}).status_code)
+
+    threads = [threading.Thread(target=borrow, args=(n,)) for n in range(thread_count)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    assert statuses.count(200) == 1
+    assert statuses.count(409) == thread_count - 1

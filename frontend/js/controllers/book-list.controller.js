@@ -1,6 +1,8 @@
 /**
  * BookListController - the /books screen.
- * Handles search, category filter, sorting, borrow / return and delete.
+ * Handles search, category filter, sorting, pagination, borrow / return and delete.
+ * Filtering, sorting and paging all happen on the server; this controller only
+ * keeps track of the current choices and asks the API for the matching page.
  */
 angular.module('libraryApp')
   .controller('BookListController', ['BookService', 'CATEGORIES',
@@ -11,7 +13,13 @@ angular.module('libraryApp')
       vm.categories = CATEGORIES;
       vm.filters = { search: '', category: '' };   // bound to the search box and dropdown
       vm.appliedFilters = { search: '', category: '' };  // what the list is currently filtered by
-      vm.sortBy = 'title';          // used by the orderBy filter in the view
+      vm.sortBy = 'title';          // sent to the API as ?sort=
+
+      // Pagination state. page/pages/total come back from the API.
+      vm.page = 1;
+      vm.pageSize = 10;
+      vm.pages = 1;
+      vm.total = 0;
       vm.loading = false;
       vm.error = null;
       vm.message = null;            // short success message, e.g. "Book deleted"
@@ -31,17 +39,60 @@ angular.module('libraryApp')
       vm.applyFilters = function () {
         vm.appliedFilters = angular.copy(vm.filters);
         vm.message = null;
+        vm.page = 1;                // new filter -> start from the first page
         vm.loadBooks();
       };
 
-      /** Load books from the API using the applied search/category. */
+      /** Sort dropdown changed: reload from page 1 in the new order. */
+      vm.changeSort = function () {
+        vm.page = 1;
+        vm.loadBooks();
+      };
+
+      /** Previous / Next / page number buttons. */
+      vm.goToPage = function (page) {
+        if (page < 1 || page > vm.pages || page === vm.page) {
+          return;
+        }
+        vm.page = page;
+        vm.loadBooks();
+      };
+
+      /** Page numbers for the pagination bar, e.g. [1, 2, 3]. */
+      vm.pageNumbers = function () {
+        var numbers = [];
+        for (var i = 1; i <= vm.pages; i++) {
+          numbers.push(i);
+        }
+        return numbers;
+      };
+
+      /** Load the current page from the API using the applied filters and sort. */
       vm.loadBooks = function () {
         vm.loading = true;
         vm.error = null;
 
-        BookService.list(vm.appliedFilters)
-          .then(function (books) {
-            vm.books = books;
+        var params = {
+          search: vm.appliedFilters.search,
+          category: vm.appliedFilters.category,
+          sort: vm.sortBy,
+          page: vm.page,
+          page_size: vm.pageSize
+        };
+
+        BookService.list(params)
+          .then(function (result) {
+            // If the last book on the last page was deleted, that page no longer
+            // exists - step back to the new last page and load it instead.
+            if (result.items.length === 0 && vm.page > result.pages) {
+              vm.page = result.pages;
+              vm.loadBooks();
+              return;
+            }
+            vm.books = result.items;
+            vm.total = result.total;
+            vm.pages = result.pages;
+            vm.page = result.page;
           })
           .catch(function (response) {
             vm.error = BookService.errorMessage(response);

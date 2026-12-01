@@ -1,11 +1,13 @@
 """
 Seed script: fills the database with 10 sample books.
 
-Usage:  python seed.py
+Usage:  python seed.py             (always resets to the 10 sample books)
+        python seed.py --if-empty  (only seeds when there are no books yet)
 
-Warning: it removes all existing books first, so running it again
-always gives you the same clean starting data.
+Warning: without --if-empty it removes all existing books first, so running it
+again always gives you the same clean starting data.
 """
+import sys
 from datetime import datetime, timezone
 
 from app import create_app
@@ -26,10 +28,16 @@ SAMPLE_BOOKS = [
 ]
 
 
-def seed():
+def seed(only_if_empty=False):
     app = create_app()  # also creates the table if it does not exist
     with app.app_context():
         db = get_db()
+
+        # --if-empty: used by Docker on every start, so existing data is kept
+        if only_if_empty and db.execute("SELECT COUNT(*) FROM books").fetchone()[0] > 0:
+            print("Database already has books - skipping seed")
+            return
+
         db.execute("DELETE FROM books")
         # Reset the AUTOINCREMENT counter so ids start from 1 again
         db.execute("DELETE FROM sqlite_sequence WHERE name = 'books'")
@@ -47,4 +55,4 @@ def seed():
 
 
 if __name__ == "__main__":
-    seed()
+    seed(only_if_empty="--if-empty" in sys.argv)
