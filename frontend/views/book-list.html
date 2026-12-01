@@ -1,0 +1,159 @@
+<!-- Book list screen (/books) -->
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h2 class="h4 mb-0">Books</h2>
+  <a href="#!/books/new" class="btn btn-primary">+ Add Book</a>
+</div>
+
+<!--
+  Search, category filter and sort.
+  It is a form so the list is filtered when the Filter button is clicked
+  (or Enter is pressed in the search box), not on every keystroke.
+-->
+<form class="row g-2 mb-3" ng-submit="vm.applyFilters()">
+  <div class="col-12 col-md-7">
+    <input type="text" class="form-control" placeholder="Search by title or author"
+           ng-model="vm.filters.search">
+  </div>
+  <div class="col-8 col-md-3">
+    <select class="form-select" ng-model="vm.filters.category">
+      <option value="">All categories</option>
+      <option ng-repeat="c in vm.categories" value="{{c}}">{{c}}</option>
+    </select>
+  </div>
+  <div class="col-4 col-md-2 d-grid">
+    <button type="submit" class="btn btn-primary" ng-disabled="vm.loading">Filter</button>
+  </div>
+</form>
+
+<!-- Messages -->
+<div class="alert alert-danger" ng-if="vm.error">{{vm.error}}</div>
+<div class="alert alert-success" ng-if="vm.message">{{vm.message}}</div>
+
+<!--
+  Borrow modal: asks for the borrower's name before borrowing.
+  Works the same way as the delete modal below (shown/hidden with ng-if, no Bootstrap JS).
+-->
+<div ng-if="vm.borrowing">
+  <div class="modal d-block" tabindex="-1" role="dialog" ng-click="vm.cancelBorrow()">
+    <!-- stopPropagation: clicks inside the box should not close the modal -->
+    <div class="modal-dialog modal-dialog-centered" role="document" ng-click="$event.stopPropagation()">
+      <!-- The whole modal is a form so pressing Enter in the input also submits -->
+      <form class="modal-content" name="borrowForm" ng-submit="vm.confirmBorrow()" novalidate>
+        <div class="modal-header">
+          <h5 class="modal-title">Borrow book</h5>
+          <button type="button" class="btn-close" aria-label="Close" ng-click="vm.cancelBorrow()"></button>
+        </div>
+        <div class="modal-body">
+          <label class="form-label" for="borrowerName">
+            Who is borrowing <strong>{{vm.borrowing.title}}</strong>?
+          </label>
+          <input id="borrowerName" name="borrowerName" type="text" class="form-control"
+                 placeholder="Borrower's name" ng-model="vm.borrowerName" required maxlength="200" autofocus>
+          <div class="field-error" ng-show="borrowForm.$submitted && borrowForm.borrowerName.$error.required">
+            Name is required
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" ng-click="vm.cancelBorrow()">Cancel</button>
+          <button type="submit" class="btn btn-primary">Borrow</button>
+        </div>
+      </form>
+    </div>
+  </div>
+  <!-- Dark background behind the modal -->
+  <div class="modal-backdrop show"></div>
+</div>
+
+<!-- Loading indicator -->
+<div class="text-center my-3" ng-if="vm.loading">
+  <div class="spinner-border spinner-border-sm" role="status"></div> Loading...
+</div>
+
+<!-- Empty state -->
+<p class="text-muted" ng-if="!vm.loading && !vm.error && vm.books.length === 0">No books found.</p>
+
+<!-- Above the table: book count on the left, sort dropdown on the right -->
+<div class="d-flex justify-content-between align-items-center mb-2" ng-if="vm.books.length > 0">
+  <span class="text-muted small">{{vm.books.length}} book(s)</span>
+  <div class="d-flex align-items-center gap-2">
+    <label for="sortBy" class="small text-muted text-nowrap mb-0">Sort by</label>
+    <!-- Sorting is done in the browser with AngularJS's orderBy filter -->
+    <select id="sortBy" class="form-select form-select-sm w-auto" ng-model="vm.sortBy">
+      <option value="title">Title</option>
+      <option value="author">Author</option>
+      <option value="-published_year">Newest year</option>
+      <option value="published_year">Oldest year</option>
+    </select>
+  </div>
+</div>
+
+<!-- Book table (table-responsive lets it scroll sideways on small phones) -->
+<div class="table-responsive" ng-if="vm.books.length > 0">
+  <table class="table table-bordered align-middle">
+    <thead class="table-light">
+      <tr>
+        <th>Title</th>
+        <th>Author</th>
+        <th>Category</th>
+        <th>Year</th>
+        <th>Status</th>
+        <th>Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr ng-repeat="book in vm.books | orderBy:vm.sortBy track by book.id">
+        <td>{{book.title}}</td>
+        <td>{{book.author}}</td>
+        <td>{{book.category || '-'}}</td>
+        <td>{{book.published_year}}</td>
+        <td>
+          <span class="badge bg-warning text-dark" ng-if="book.is_borrowed">Borrowed</span>
+          <span class="badge bg-success" ng-if="!book.is_borrowed">Available</span>
+          <div class="small text-muted" ng-if="book.is_borrowed">by {{book.borrower_name}}</div>
+        </td>
+        <td>
+          <div class="actions">
+            <!-- Buttons are disabled when the action is not allowed (the API also enforces this) -->
+            <button class="btn btn-sm btn-outline-primary"
+                    ng-click="vm.startBorrow(book)" ng-disabled="book.is_borrowed || vm.loading">Borrow</button>
+            <button class="btn btn-sm btn-outline-success"
+                    ng-click="vm.returnBook(book)" ng-disabled="!book.is_borrowed || vm.loading">Return</button>
+            <a class="btn btn-sm btn-outline-secondary" href="#!/books/{{book.id}}/edit">Edit</a>
+            <button class="btn btn-sm btn-outline-danger"
+                    ng-click="vm.askDelete(book)" ng-disabled="book.is_borrowed || vm.loading"
+                    title="{{book.is_borrowed ? 'Return the book before deleting it' : ''}}">Delete</button>
+          </div>
+        </td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+<!--
+  Delete confirmation modal.
+  We only load Bootstrap's CSS (not its JavaScript), so AngularJS shows/hides
+  the modal with ng-if; "d-block" makes it visible.
+-->
+<div ng-if="vm.deleting">
+  <div class="modal d-block" tabindex="-1" role="dialog" ng-click="vm.cancelDelete()">
+    <!-- stopPropagation: clicks inside the box should not close the modal -->
+    <div class="modal-dialog modal-dialog-centered" role="document" ng-click="$event.stopPropagation()">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title">Delete book</h5>
+          <button type="button" class="btn-close" aria-label="Close" ng-click="vm.cancelDelete()"></button>
+        </div>
+        <div class="modal-body">
+          Are you sure you want to delete <strong>{{vm.deleting.title}}</strong>?
+          This cannot be undone.
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" ng-click="vm.cancelDelete()">Cancel</button>
+          <button type="button" class="btn btn-danger" ng-click="vm.confirmDelete()">Delete</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <!-- Dark background behind the modal -->
+  <div class="modal-backdrop show"></div>
+</div>

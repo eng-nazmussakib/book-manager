@@ -1,0 +1,71 @@
+<!-- Add / Edit book screen (/books/new and /books/:id/edit) -->
+<div class="row justify-content-center">
+  <div class="col-12 col-md-8 col-lg-6">
+    <h2 class="h4 mb-3">{{vm.isEdit ? 'Edit Book' : 'Add Book'}}</h2>
+
+    <!-- Error from the API (e.g. validation error or book not found) -->
+    <div class="alert alert-danger" ng-if="vm.error">{{vm.error}}</div>
+
+    <!-- Shown when the id in the URL is invalid or the book does not exist -->
+    <a href="#!/books" class="btn btn-secondary" ng-if="vm.loadFailed">Back to book list</a>
+
+    <div class="text-center my-3" ng-if="vm.loading">
+      <div class="spinner-border spinner-border-sm" role="status"></div> Loading...
+    </div>
+
+    <!--
+      novalidate turns off the browser's own popups so AngularJS shows the messages instead.
+      An error is shown once the field was touched or the user pressed Save.
+    -->
+    <form name="bookForm" ng-if="!vm.loading && !vm.loadFailed" ng-submit="vm.save(bookForm)" novalidate>
+
+      <div class="mb-3">
+        <label class="form-label" for="title">Title *</label>
+        <input id="title" name="title" type="text" class="form-control"
+               ng-model="vm.book.title" required maxlength="200">
+        <div class="field-error"
+             ng-show="(bookForm.title.$touched || bookForm.$submitted) && bookForm.title.$error.required">
+          Title is required
+        </div>
+      </div>
+
+      <div class="mb-3">
+        <label class="form-label" for="author">Author *</label>
+        <input id="author" name="author" type="text" class="form-control"
+               ng-model="vm.book.author" required maxlength="200">
+        <div class="field-error"
+             ng-show="(bookForm.author.$touched || bookForm.$submitted) && bookForm.author.$error.required">
+          Author is required
+        </div>
+      </div>
+
+      <div class="mb-3">
+        <label class="form-label" for="category">Category</label>
+        <select id="category" name="category" class="form-select" ng-model="vm.book.category">
+          <option value="">-- None --</option>
+          <option ng-repeat="c in vm.categories" value="{{c}}">{{c}}</option>
+        </select>
+      </div>
+
+      <div class="mb-3">
+        <label class="form-label" for="year">Published Year *</label>
+        <input id="year" name="year" type="number" class="form-control"
+               ng-model="vm.book.published_year" required step="1"
+               min="{{vm.minYear}}" max="{{vm.maxYear}}">
+        <!-- One message per validation rule -->
+        <div ng-show="bookForm.year.$touched || bookForm.$submitted">
+          <div class="field-error" ng-show="bookForm.year.$error.required">Published year is required</div>
+          <div class="field-error" ng-show="bookForm.year.$error.number">Enter a valid number</div>
+          <div class="field-error" ng-show="bookForm.year.$error.min || bookForm.year.$error.max || bookForm.year.$error.step">
+            Year must be a whole number between {{vm.minYear}} and {{vm.maxYear}}
+          </div>
+        </div>
+      </div>
+
+      <button type="submit" class="btn btn-primary" ng-disabled="vm.saving">
+        {{vm.saving ? 'Saving...' : 'Save'}}
+      </button>
+      <button type="button" class="btn btn-secondary" ng-click="vm.cancel()">Cancel</button>
+    </form>
+  </div>
+</div>

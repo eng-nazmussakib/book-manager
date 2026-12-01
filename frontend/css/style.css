@@ -1,0 +1,15 @@
+/* Small additions on top of Bootstrap - kept to a minimum on purpose */
+
+/* Keep action buttons on one line where there is room, wrap on small screens */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+/* Inline validation messages under form fields */
+.field-error {
+  color: #dc3545;
+  font-size: 0.875rem;
+  margin-top: 0.25rem;
+}

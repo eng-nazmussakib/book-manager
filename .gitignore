@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# Local SQLite database (recreate with: python seed.py)
+backend/library.db
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+
+# Assessment brief
+*.pdf
