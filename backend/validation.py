@@ -83,6 +83,24 @@ def validate_book(data):
         "published_year": year,
     }, None
 
+def validate_member(data):
+    """Validate the body of POST /api/members and PUT /api/members/<id>."""
+    if not isinstance(data, dict):
+        return None, "Request body must be a JSON object"
+
+    name, error = _clean_text(data.get("name"), "Name", required=True)
+    if error:
+        return None, error
+
+    phone, error = _clean_text(data.get("phone"), "Phone", required=False)
+    if error:
+        return None, error
+
+    return {
+        "name": name,
+        "phone": phone,
+    }, None
+
 
 # Allowed values for ?sort= and the SQL ORDER BY each one maps to.
 # Only these fixed strings ever reach the SQL, so user input can't inject anything.
@@ -144,7 +162,7 @@ def validate_borrow(data):
     if not isinstance(data, dict):
         return None, "Request body must be a JSON object"
 
-    name, error = _clean_text(data.get("borrower_name"), "Borrower name", required=True)
+    member_id, error = _clean_text(data.get("member_id"), "Member", required=True)
     if error:
         return None, error
     return name, None

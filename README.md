@@ -100,10 +100,10 @@ All responses are JSON, including errors, e.g. `{"error": "Title is required"}`.
 | GET    | `/api/books/<id>`          | Get one book                              | 200, 404                          |
 | PUT    | `/api/books/<id>`          | Edit a book                               | 200, 400, 404                     |
 | DELETE | `/api/books/<id>`          | Delete a book                             | 204, 404, 409 if borrowed         |
-| POST   | `/api/books/<id>/borrow`   | Borrow (body: `{"borrower_name": "..."}`) | 200, 400, 404, 409 if borrowed    |
+| POST   | `/api/books/<id>/borrow`   | Borrow (body: `{"member_id": "..."}`) | 200, 400, 404, 409 if borrowed    |
 | POST   | `/api/books/<id>/return`   | Return                                    | 200, 404, 409 if not borrowed     |
 
-**Book fields:** `id, title, author, category, published_year, is_borrowed, borrower_name, created_at`
+**Book fields:** `id, title, author, category, published_year, is_borrowed, member_id, created_at`
 
 ### Listing, sorting and pagination
 

@@ -1,0 +1,49 @@
+<!-- Add / Edit member screen (/member/new and /member/:id/edit) -->
+<div class="row justify-content-center">
+  <div class="col-12 col-md-8 col-lg-6">
+    <h2 class="h4 mb-3">{{'Add Member'}}</h2>
+
+    <!-- Error from the API (e.g. validation error or member not found) -->
+    <div class="alert alert-danger" ng-if="vm.error">{{vm.error}}</div>
+
+    <!-- Shown when the id in the URL is invalid or the member does not exist -->
+    <a href="#!/member" class="btn btn-secondary" ng-if="vm.loadFailed">Back to member list</a>
+
+    <div class="text-center my-3" ng-if="vm.loading">
+      <div class="spinner-border spinner-border-sm" role="status"></div> Loading...
+    </div>
+
+    <!--
+      novalidate turns off the browser's own popups so AngularJS shows the messages instead.
+      An error is shown once the field was touched or the user pressed Save.
+    -->
+    <form name="memberForm" ng-if="!vm.loading && !vm.loadFailed" ng-submit="vm.save(memberForm)" novalidate>
+
+      <div class="mb-3">
+        <label class="form-label" for="name">Name *</label>
+        <input id="name" name="name" type="text" class="form-control"
+               ng-model="vm.member.name" required maxlength="200">
+        <div class="field-error"
+             ng-show="(memberForm.name.$touched || memberForm.$submitted) && memberForm.name.$error.required">
+          Name is required
+        </div>
+      </div>
+
+      <div class="mb-3">
+        <label class="form-label" for="phone">Phone *</label>
+        <input id="phone" name="phone" type="number" class="form-control"
+               ng-model="vm.member.phone" required step="1">
+        <!-- One message per validation rule -->
+        <div ng-show="memberForm.phone.$touched || memberForm.$submitted">
+          <div class="field-error" ng-show="memberForm.phone.$error.required">Phone is required</div>
+          <div class="field-error" ng-show="memberForm.phone.$error.number">Enter a phone number</div>
+        </div>
+      </div>
+
+      <button type="submit" class="btn btn-primary" ng-disabled="vm.saving">
+        {{vm.saving ? 'Saving...' : 'Save'}}
+      </button>
+      <button type="button" class="btn btn-secondary" ng-click="vm.cancel()">Cancel</button>
+    </form>
+  </div>
+</div>

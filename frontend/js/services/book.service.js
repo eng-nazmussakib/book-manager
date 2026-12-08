@@ -41,14 +41,24 @@ angular.module('libraryApp')
       },
 
       // POST /api/books/:id/borrow
-      borrow: function (id, borrowerName) {
-        return $http.post(API_URL + '/books/' + id + '/borrow', { borrower_name: borrowerName })
+      borrow: function (id, memberId) {
+        return $http.post(API_URL + '/books/' + id + '/borrow', { member_id: memberId })
           .then(getData);
       },
 
       // POST /api/books/:id/return
       returnBook: function (id) {
         return $http.post(API_URL + '/books/' + id + '/return').then(getData);
+      },
+
+      // GET /api/members
+      memberList: function () {
+        return $http.get(API_URL + '/members').then(getData);
+      },
+
+      // POST /api/members
+      createMember: function (member) {
+        return $http.post(API_URL + '/members', member).then(getData);
       },
 
       /**

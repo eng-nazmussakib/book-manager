@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from app import create_app
 from db import get_db
 
-# (title, author, category, published_year, borrower_name or None)
+# (title, author, category, published_year, member_id or None)
 SAMPLE_BOOKS = [
     ("To Kill a Mockingbird", "Harper Lee", "Fiction", 1960, None),
     ("1984", "George Orwell", "Fiction", 1949, "Rahim Uddin"),
@@ -46,7 +46,7 @@ def seed(only_if_empty=False):
         for title, author, category, year, borrower in SAMPLE_BOOKS:
             db.execute(
                 """INSERT INTO books
-                   (title, author, category, published_year, is_borrowed, borrower_name, created_at)
+                   (title, author, category, published_year, is_borrowed, member_id, created_at)
                    VALUES (?, ?, ?, ?, ?, ?, ?)""",
                 (title, author, category, year, 1 if borrower else 0, borrower, now),
             )

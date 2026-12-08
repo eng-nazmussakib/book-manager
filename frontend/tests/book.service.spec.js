@@ -31,7 +31,7 @@ describe('BookService', function () {
   });
 
   test('borrow() posts the borrower name', function () {
-    $httpBackend.expectPOST(API_URL + '/books/5/borrow', { borrower_name: 'Alice' })
+    $httpBackend.expectPOST(API_URL + '/books/5/borrow', { member_id: 'Alice' })
       .respond(200, { id: 5, is_borrowed: true });
 
     BookService.borrow(5, 'Alice');

@@ -27,5 +27,15 @@ angular.module('libraryApp', ['ngRoute'])
         controller: 'BookFormController',
         controllerAs: 'vm'
       })
+      .when('/members', {
+        templateUrl: 'views/member-list.html',
+        controller: 'MemberListController',
+        controllerAs: 'vm'
+      })
+      .when('/members/new', {
+        templateUrl: 'views/member-form.html',
+        controller: 'MemberFormController',
+        controllerAs: 'vm'
+      })
       .otherwise({ redirectTo: '/books' });
   }]);

@@ -39,7 +39,7 @@ def test_add_book(client):
     assert book["id"] > 0
     assert book["title"] == "Clean Code"
     assert book["is_borrowed"] is False
-    assert book["borrower_name"] is None
+    assert book["member_id"] is None
     assert book["created_at"]
 
     # The new book shows up in the list
@@ -51,11 +51,11 @@ def test_borrow_same_book_twice_returns_409(client):
     book = add_book(client)
     url = f"/api/books/{book['id']}/borrow"
 
-    first = client.post(url, json={"borrower_name": "Alice"})
+    first = client.post(url, json={"member_id": "01"})
     assert first.status_code == 200
     assert first.get_json()["is_borrowed"] is True
 
-    second = client.post(url, json={"borrower_name": "Bob"})
+    second = client.post(url, json={"member_id": "02"})
     assert second.status_code == 409
     assert "already borrowed" in second.get_json()["error"]
 
@@ -89,7 +89,7 @@ def test_malformed_json_returns_400_not_500(client):
 
 def test_cannot_delete_borrowed_book(client):
     book = add_book(client)
-    client.post(f"/api/books/{book['id']}/borrow", json={"borrower_name": "Alice"})
+    client.post(f"/api/books/{book['id']}/borrow", json={"member_id": "01"})
 
     assert client.delete(f"/api/books/{book['id']}").status_code == 409
 
@@ -106,7 +106,7 @@ def test_return_book_that_is_not_borrowed_returns_409(client):
 
 def test_borrow_requires_name(client):
     book = add_book(client)
-    response = client.post(f"/api/books/{book['id']}/borrow", json={"borrower_name": ""})
+    response = client.post(f"/api/books/{book['id']}/borrow", json={"member_id": ""})
     assert response.status_code == 400
 
 
@@ -187,7 +187,7 @@ def test_concurrent_borrow_only_one_succeeds(client):
 
     def borrow(n):
         barrier.wait()
-        statuses.append(client.post(url, json={"borrower_name": f"Reader {n}"}).status_code)
+        statuses.append(client.post(url, json={"member_id": f"Reader {n}"}).status_code)
 
     threads = [threading.Thread(target=borrow, args=(n,)) for n in range(thread_count)]
     for t in threads:

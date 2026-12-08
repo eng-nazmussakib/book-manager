@@ -15,7 +15,7 @@ from flask_cors import CORS
 from werkzeug.exceptions import HTTPException
 
 from db import close_db, get_db, init_db, row_to_dict
-from validation import SORT_OPTIONS, validate_book, validate_borrow, validate_list_params
+from validation import SORT_OPTIONS, validate_book, validate_borrow, validate_list_params, validate_member
 
 # Default database file lives next to this script. The DATABASE_PATH environment
 # variable overrides it (Docker uses this to keep the file in a volume).
@@ -33,6 +33,11 @@ def error_response(message, status):
 def find_book(book_id):
     """Return the book row with this id, or None if it does not exist."""
     return get_db().execute("SELECT * FROM books WHERE id = ?", (book_id,)).fetchone()
+
+
+def find_member(member_id):
+    """Return the member row with this id, or None if it does not exist."""
+    return get_db().execute("SELECT * FROM members WHERE id = ?", (member_id,)).fetchone()
 
 
 def create_app(config=None):
@@ -190,8 +195,7 @@ def create_app(config=None):
         if cursor.rowcount == 0:
             if find_book(book_id) is None:
                 return error_response("Book not found", 404)
-            return error_response("Cannot delete a borrowed book. Mark it as returned first.", 409)
-        return "", 204
+            return error
 
     @app.post("/api/books/<int:book_id>/borrow")
     def borrow_book(book_id):
@@ -199,30 +203,45 @@ def create_app(config=None):
         if find_book(book_id) is None:
             return error_response("Book not found", 404)
 
-        borrower_name, error = validate_borrow(request.get_json(silent=True))
+        member_id, error = validate_borrow(request.get_json(silent=True))
+
+        member = find_member(member_id)
+
+        if member is None:
+            return error_response("Member not found", 404)
+
+        if member.borrowed_count == 2:
+            return error_response(f"{member['name']} has already borrowed two books", 409)
+
         if error:
             return error_response(error, 400)
 
         db = get_db()
-        cursor = db.execute(
-            "UPDATE books SET is_borrowed = 1, borrower_name = ? WHERE id = ? AND is_borrowed = 0",
-            (borrower_name, book_id),
+        book_cursor = db.execute(
+            "UPDATE books SET is_borrowed = 1, member_id = ? WHERE id = ? AND is_borrowed = 0",
+            (member_id, book_id),
         )
         db.commit()
 
-        if cursor.rowcount == 0:
+        if book_cursor.rowcount == 0:
             book = find_book(book_id)   # re-read: it may have been deleted or borrowed meanwhile
             if book is None:
                 return error_response("Book not found", 404)
-            return error_response(f"This book is already borrowed by {book['borrower_name']}", 409)
-        return jsonify(row_to_dict(find_book(book_id))), 200
+            return error_response(f"This book is already borrowed by {book['member_id']}", 409)
+            member_cursor = db.execute(
+                "UPDATE member SET borrowed_count = ? WHERE id = ? AND borrowed_count < 2",
+                (member.id, member.borrow_count + 1),
+            )
+            if member_cursor.rowcount == 0:
+                return error_response(f"Something bad happened", 500)
+            return jsonify(row_to_dict(find_book(book_id))), 200
 
     @app.post("/api/books/<int:book_id>/return")
     def return_book(book_id):
         """Mark a book as returned. Returns 409 if it was not borrowed."""
         db = get_db()
         cursor = db.execute(
-            "UPDATE books SET is_borrowed = 0, borrower_name = NULL WHERE id = ? AND is_borrowed = 1",
+            "UPDATE books SET is_borrowed = 0, member_id = NULL WHERE id = ? AND is_borrowed = 1",
             (book_id,),
         )
         db.commit()
@@ -232,6 +251,43 @@ def create_app(config=None):
                 return error_response("Book not found", 404)
             return error_response("This book is not currently borrowed", 409)
         return jsonify(row_to_dict(find_book(book_id))), 200
+
+    @app.get("/api/members")
+    def list_members():
+        """
+        List members, one page at a time.
+        Optional query params: search (title/author), category, sort, page, page_size.
+        Returns {"items": [...], "page", "page_size", "total", "pages"}.
+        """
+        query, error = validate_list_params(request.args)
+        if error:
+            return error_response(error, 400)
+
+        db = get_db()
+
+        rows = db.execute(
+            "SELECT * FROM members",
+            [],
+        ).fetchall()
+
+        return jsonify([row_to_dict(r) for r in rows]), 200
+
+    @app.post("/api/members")
+    def create_member():
+        """Add a new member. Returns 201 with the created member, or 400 on invalid input."""
+        # silent=True -> returns None instead of raising on malformed JSON
+        data, error = validate_member(request.get_json(silent=True))
+        if error:
+            return error_response(error, 400)
+
+        db = get_db()
+        cursor = db.execute(
+            """INSERT INTO members (name, phone)
+               VALUES (?, ?)""",
+            (data["name"], data["phone"]),
+        )
+        db.commit()
+        return jsonify(row_to_dict(find_member(cursor.lastrowid))), 201
 
     return app
 

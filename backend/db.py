@@ -11,6 +11,14 @@ from flask import current_app, g
 
 # Table definition. is_borrowed is stored as 0/1 because SQLite has no boolean type.
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS members (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    name            TEXT    NOT NULL,
+    phone           INTEGER,
+    borrow_count    INTEGER default 0,
+);
+
+
 CREATE TABLE IF NOT EXISTS books (
     id              INTEGER PRIMARY KEY AUTOINCREMENT,
     title           TEXT    NOT NULL,
@@ -18,7 +26,7 @@ CREATE TABLE IF NOT EXISTS books (
     category        TEXT,
     published_year  INTEGER NOT NULL,
     is_borrowed     INTEGER NOT NULL DEFAULT 0,
-    borrower_name   TEXT,
+    member_id       INTEGER references(members.id),
     created_at      TEXT    NOT NULL
 );
 """
@@ -56,6 +64,6 @@ def row_to_dict(row):
         "category": row["category"],
         "published_year": row["published_year"],
         "is_borrowed": bool(row["is_borrowed"]),
-        "borrower_name": row["borrower_name"],
+        "member_id": row["member_id"],
         "created_at": row["created_at"],
     }
